@@ -1,4 +1,4 @@
-﻿param([string]$Zig="",[string]$Output=(Join-Path (Split-Path $PSScriptRoot) '安装包\v0.1.4'))
+param([string]$Zig="",[string]$Output=(Join-Path (Split-Path $PSScriptRoot) '安装包\v0.1.5'))
 $ErrorActionPreference='Stop'
 if(!$Zig){
  $cmd=Get-Command zig -ErrorAction SilentlyContinue
@@ -6,7 +6,7 @@ if(!$Zig){
 }
 if(!(Test-Path -LiteralPath $Zig)){throw 'Install Zig 0.15.2 (https://ziglang.org/download/) or pass -Zig C:\path\zig.exe'}
 New-Item -ItemType Directory -Force -Path $Output | Out-Null
-& $Zig cc -target x86_64-windows-gnu -Os -s -municode '-Wl,--subsystem,windows' -o (Join-Path $Output 'NativeSearch.exe') (Join-Path $PSScriptRoot 'main.c') -luser32 -lgdi32 -lshell32 -lole32 -luuid -lcomctl32 -ldwmapi -ladvapi32
+& $Zig cc -target x86_64-windows-gnu -Os -s -municode '-Wl,--subsystem,windows' -o (Join-Path $Output 'NativeSearch.exe') (Join-Path $PSScriptRoot 'main.c') -luser32 -lgdi32 -lshell32 -lole32 -luuid -lcomctl32 -ldwmapi -ladvapi32 -lwinhttp
 if($LASTEXITCODE -ne 0){throw 'Build failed'}
 if(-not(Test-Path -LiteralPath (Join-Path $Output 'Everything.dll'))){
  $sdk=Join-Path $PSScriptRoot 'Everything-SDK.zip'
