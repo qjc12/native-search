@@ -230,7 +230,7 @@ static BOOL googleCached(const wchar_t *q,wchar_t *out,LONG gen){if(gen!=Interlo
 
 static wchar_t previewText[TRANSCAP];static int previewState; /* 0 none, 1 pending, 2 ready */
 static void translateOffline(const wchar_t *,LONG,wchar_t *);
-static BOOL localPreviewEligible(const wchar_t *q){size_t n=wcslen(q);if(n<2||n>QUERY_LIMIT||contains(q,L"://")||contains(q,L"www.")||contains(q,L"\\")||contains(q,L"@")||contains(q,L".pdf")||contains(q,L".docx")||contains(q,L".exe")||contains(q,L".xlsx"))return FALSE;int letters=0;for(;*q;q++){if((*q>=L'A'&&*q<=L'Z')||(*q>=L'a'&&*q<=L'z')||(*q>=0x3400&&*q<=0x9fff)||(*q>=0x3040&&*q<=0x30ff)||(*q>=0xac00&&*q<=0xd7af))letters++;}return letters>=2&&letters*2>=(int)n;}
+static BOOL localPreviewEligible(const wchar_t *q){size_t n=wcslen(q);if(n<1||n>QUERY_LIMIT||contains(q,L"://")||contains(q,L"www.")||contains(q,L"\\")||contains(q,L"@")||contains(q,L".pdf")||contains(q,L".docx")||contains(q,L".exe")||contains(q,L".xlsx"))return FALSE;int letters=0;for(;*q;q++){if((*q>=L'A'&&*q<=L'Z')||(*q>=L'a'&&*q<=L'z')||(*q>=0x3400&&*q<=0x9fff)||(*q>=0x3040&&*q<=0x30ff)||(*q>=0xac00&&*q<=0xd7af))letters++;}return letters>=1&&letters*2>=(int)n;}
 static void previewLabel(wchar_t *out,size_t cap){const wchar_t *p=previewText;while(*p&&iswspace(*p))p++;const wchar_t *e=p;while(*e&&*e!=L'\r'&&*e!=L'\n')e++;if((size_t)(e-p)==wcslen(current)&&!_wcsnicmp(p,current,e-p)){p=e;while(*p&&iswspace(*p))p++;}if(!*p)p=previewText;size_t i=0;while(*p&&i+1<cap){wchar_t c=*p++;out[i++]=(c==L'\r'||c==L'\n')?L' ':c;}out[i]=0;trim(out);if(!*out)copyw(out,cap,L"本地翻译");}
 typedef struct {LONG generation;BOOL ok,preview;wchar_t text[TRANSCAP];} LivePacket;
 static void freeLive(LivePacket *p){if(p){SecureZeroMemory(p,sizeof(*p));free(p);}}
@@ -402,12 +402,12 @@ static void resizePanel(void){
   moveControl(sourceEdit,px(25),px(80),w-px(50),sh,TRUE);
   moveControl(translationEdit,px(25),top,w-px(50),max(px(45),h-top-px(25)),TRUE);
   moveControl(backBtn,px(12),px(10),px(44),px(34),TRUE);
-  moveControl(pinBtn,w-px(49),px(10),px(34),px(34),TRUE);
+  moveControl(pinBtn,w-px(44),px(13),px(28),px(28),TRUE);
   moveControl(pasteBtn,w-px(173),px(49),px(70),px(26),TRUE);
   moveControl(runBtn,w-px(95),px(49),px(80),px(26),TRUE);
   moveControl(copyBtn,w-px(74),top-px(31),px(58),px(26),TRUE);
  }
- if(localOnly){moveControl(backBtn,px(12),px(10),px(44),px(34),TRUE);moveControl(pinBtn,w-px(49),px(10),px(34),px(34),TRUE);}
+ if(localOnly){moveControl(backBtn,px(12),px(10),px(44),px(34),TRUE);moveControl(pinBtn,w-px(44),px(13),px(28),px(28),TRUE);}
  HWND buttons[]={sourceEdit,translationEdit,pasteBtn,runBtn,copyBtn};for(int i=0;i<5;i++)if(buttons[i])ShowWindow(buttons[i],translationMode?SW_SHOWNA:SW_HIDE);ShowWindow(backBtn,(translationMode||localOnly)?SW_SHOWNA:SW_HIDE);ShowWindow(pinBtn,(translationMode||localOnly)?SW_SHOWNA:SW_HIDE);
  InvalidateRect(win,NULL,TRUE);
 }
@@ -444,7 +444,7 @@ static void immediateRows(void){
  wchar_t link[PATH_LIMIT];
  if(isLink(current,link,PATH_LIMIT))addRow(rows,&rowCount,K_LINK,L"打开链接",link,link);
  addRow(rows,&rowCount,K_GOOGLE_LIVE,L"谷歌翻译",L"",current);
- wchar_t localTitle[260];copyw(localTitle,260,L"本地翻译");if(previewState==2)previewLabel(localTitle,260);else if(previewState==1)copyw(localTitle,260,L"本地翻译 · 查询中");addRow(rows,&rowCount,K_TRANSLATE,localTitle,L"",current);
+ if(localPreviewEligible(current)){wchar_t localTitle[260];copyw(localTitle,260,L"本地翻译");if(previewState==2)previewLabel(localTitle,260);else if(previewState==1)copyw(localTitle,260,L"本地翻译 · 查询中");addRow(rows,&rowCount,K_TRANSLATE,localTitle,L"",current);}
  if(*current){
  addRow(rows,&rowCount,K_GOOGLE,L"Google",L"",current);
  addRow(rows,&rowCount,K_BING,L"Bing",L"",current);
@@ -456,7 +456,7 @@ static void immediateRows(void){
 static void scheduleQuery(void){
  if(translationMode)return;
  GetWindowTextW(edit,current,QUERY_LIMIT+1);trim(current);selectionTouched=FALSE;wheelRemainder=0;pressedKind=-1;InterlockedIncrement(&uiGeneration);
- KillTimer(win,TIMER_QUERY);KillTimer(win,TIMER_LOCAL_PREVIEW);previewState=0;SecureZeroMemory(previewText,sizeof(previewText));if(!localOnly&&!imeComposing&&localPreviewEligible(current)){if(cacheGet(FALSE,current,previewText))previewState=2;else if(nativeDictionary(current,previewText,TRANSCAP)==1){previewState=2;InterlockedIncrement(&dictHits);cachePut(FALSE,current,previewText);}else{previewState=1;SetTimer(win,TIMER_LOCAL_PREVIEW,600,NULL);}}immediateRows();fillList(0);if(*current)SetTimer(win,TIMER_QUERY,75,NULL);
+ KillTimer(win,TIMER_QUERY);KillTimer(win,TIMER_LOCAL_PREVIEW);previewState=0;SecureZeroMemory(previewText,sizeof(previewText));if(!localOnly&&!imeComposing&&localPreviewEligible(current)){if(cacheGet(FALSE,current,previewText))previewState=2;else if(nativeDictionary(current,previewText,TRANSCAP)==1){previewState=2;InterlockedIncrement(&dictHits);cachePut(FALSE,current,previewText);}else if(wcslen(current)>1){previewState=1;SetTimer(win,TIMER_LOCAL_PREVIEW,600,NULL);}}immediateRows();fillList(0);if(*current)SetTimer(win,TIMER_QUERY,75,NULL);
 }
 static void sendJob(void){
  KillTimer(win,TIMER_QUERY);
@@ -468,8 +468,12 @@ static void clearTranslation(void){
  SendMessage(sourceEdit,EM_EMPTYUNDOBUFFER,0,0);SendMessage(translationEdit,EM_EMPTYUNDOBUFFER,0,0);
  EnterCriticalSection(&workCS);SecureZeroMemory(job.query,sizeof(job.query));SecureZeroMemory(liveJob.query,sizeof(liveJob.query));LeaveCriticalSection(&workCS);
 }
-static void hide(void){shown=FALSE;KillTimer(win,TIMER_QUERY);clearTranslation();ShowWindow(win,SW_HIDE);SetWindowTextW(edit,L"");releaseRows(rows,rowCount);SecureZeroMemory(rows,sizeof(rows));rowCount=0;localOnly=FALSE;SecureZeroMemory(baseQuery,sizeof(baseQuery));SecureZeroMemory(current,sizeof(current));SendMessage(edit,EM_EMPTYUNDOBUFFER,0,0);SendMessage(list,LB_RESETCONTENT,0,0);}
+static void hide(void){shown=FALSE;imeComposing=FALSE;clipTruncated=FALSE;KillTimer(win,TIMER_QUERY);clearTranslation();ShowWindow(win,SW_HIDE);SetWindowTextW(edit,L"");releaseRows(rows,rowCount);SecureZeroMemory(rows,sizeof(rows));rowCount=0;localOnly=FALSE;SecureZeroMemory(baseQuery,sizeof(baseQuery));SecureZeroMemory(current,sizeof(current));SendMessage(edit,EM_EMPTYUNDOBUFFER,0,0);SendMessage(list,LB_RESETCONTENT,0,0);}
 static void returnToSearch(void){BOOL restore=localOnly;clearTranslation();localOnly=FALSE;if(restore){searchUpdating=TRUE;SetWindowTextW(edit,baseQuery);searchUpdating=FALSE;SecureZeroMemory(baseQuery,sizeof(baseQuery));}SendMessage(edit,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索或粘贴内容");SetWindowPos(win,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);scheduleQuery();SetFocus(edit);SendMessage(edit,EM_SETSEL,0,-1);}
+static void escapeSearch(void){
+ if(translationMode||localOnly){returnToSearch();return;}
+ if(GetWindowTextLengthW(edit)>0){clipTruncated=FALSE;searchUpdating=TRUE;SetWindowTextW(edit,L"");SendMessage(edit,EM_EMPTYUNDOBUFFER,0,0);searchUpdating=FALSE;scheduleQuery();}SetFocus(edit);
+}
 static void submitTranslation(void){
  if(!translationMode)return;KillTimer(win,TIMER_LOCAL_INPUT);wchar_t q[QUERY_LIMIT+1];GetWindowTextW(sourceEdit,q,QUERY_LIMIT+1);trim(q);
  LONG gen=InterlockedIncrement(&uiGeneration);translationPending=FALSE;
@@ -513,8 +517,8 @@ static void moveSelection(int delta){
 static LRESULT CALLBACK editProc(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data){
  (void)id;(void)data;
  if(msg==WM_GETDLGCODE)return DefSubclassProc(h,msg,wp,lp)|DLGC_WANTALLKEYS;
- if(msg==WM_IME_STARTCOMPOSITION){imeComposing=TRUE;KillTimer(win,TIMER_LOCAL_PREVIEW);InterlockedIncrement(&uiGeneration);}if(msg==WM_IME_ENDCOMPOSITION){imeComposing=FALSE;LRESULT result=DefSubclassProc(h,msg,wp,lp);if(shown)scheduleQuery();return result;}
- if(msg==WM_KEYDOWN&&!imeComposing){ if(wp==VK_DOWN){moveSelection(1);return 0;}if(wp==VK_UP){moveSelection(-1);return 0;}if(wp==VK_RETURN){openResult();return 0;}if(wp==VK_ESCAPE){if(lp&(1L<<30))return 0;if(translationMode)returnToSearch();else if(localOnly)returnToSearch();else hide();return 0;}if(wp==VK_TAB){moveSelection((GetKeyState(VK_SHIFT)&0x8000)?-1:1);return 0;} }
+ if(msg==WM_IME_STARTCOMPOSITION){imeComposing=TRUE;KillTimer(win,TIMER_QUERY);KillTimer(win,TIMER_LOCAL_PREVIEW);InterlockedIncrement(&uiGeneration);}if(msg==WM_IME_ENDCOMPOSITION){imeComposing=FALSE;LRESULT result=DefSubclassProc(h,msg,wp,lp);if(shown)scheduleQuery();return result;}
+ if(msg==WM_KEYDOWN&&!imeComposing){ if(wp==VK_DOWN){moveSelection(1);return 0;}if(wp==VK_UP){moveSelection(-1);return 0;}if(wp==VK_RETURN){openResult();return 0;}if(wp==VK_ESCAPE){if(lp&(1L<<30))return 0;escapeSearch();return 0;}if(wp==VK_TAB){moveSelection((GetKeyState(VK_SHIFT)&0x8000)?-1:1);return 0;} }
  if(msg==WM_CHAR&&!imeComposing&&(wp==VK_RETURN||wp==VK_ESCAPE||wp==VK_TAB))return 0;
  return DefSubclassProc(h,msg,wp,lp);
 }
@@ -533,7 +537,7 @@ static LRESULT CALLBACK translationProc(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT
 }
 static LRESULT CALLBACK listProc(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data){
  (void)id;(void)data;
- if(msg==WM_KEYDOWN){if(wp==VK_RETURN){openResult();return 0;}if(wp==VK_ESCAPE){if(lp&(1L<<30))return 0;if(localOnly)returnToSearch();else hide();return 0;}if(wp==VK_UP||wp==VK_DOWN||wp==VK_PRIOR||wp==VK_NEXT)selectionTouched=TRUE;}
+ if(msg==WM_KEYDOWN){if(wp==VK_RETURN){openResult();return 0;}if(wp==VK_ESCAPE){if(lp&(1L<<30))return 0;escapeSearch();return 0;}if(wp==VK_UP||wp==VK_DOWN||wp==VK_PRIOR||wp==VK_NEXT)selectionTouched=TRUE;}
  if(msg==WM_MOUSEWHEEL){int top=(int)SendMessage(h,LB_GETTOPINDEX,0,0);wheelRemainder+=GET_WHEEL_DELTA_WPARAM(wp);int change=wheelRemainder/WHEEL_DELTA;wheelRemainder%=WHEEL_DELTA;RECT rc;GetClientRect(h,&rc);int visible=(rc.bottom-rc.top)/px(ROW_HEIGHT);int max=rowCount-visible;if(max<0)max=0;top-=change*3;if(top<0)top=0;if(top>max)top=max;SendMessage(h,LB_SETTOPINDEX,top,0);return 0;}
  if(msg==WM_LBUTTONDOWN){DWORD hit=(DWORD)SendMessage(h,LB_ITEMFROMPOINT,0,lp);pressedKind=-1;selectionTouched=TRUE;if(HIWORD(hit)==0&&LOWORD(hit)<rowCount){pressedKind=rows[LOWORD(hit)].kind;copyw(pressedTarget,PATH_LIMIT,rows[LOWORD(hit)].target);}}
  if(msg==WM_LBUTTONUP){DWORD hit=(DWORD)SendMessage(h,LB_ITEMFROMPOINT,0,lp);LRESULT res=DefSubclassProc(h,msg,wp,lp);if(HIWORD(hit)==0&&LOWORD(hit)<rowCount&&pressedKind==rows[LOWORD(hit)].kind&&!wcscmp(pressedTarget,rows[LOWORD(hit)].target)){SendMessage(h,LB_SETCURSEL,LOWORD(hit),0);pressedKind=-1;openResult();}pressedKind=-1;return res;}
@@ -568,16 +572,15 @@ static void activate(BOOL paste,const wchar_t *demo){
  HANDLE h=GetClipboardData(CF_UNICODETEXT);if(h){
  const wchar_t *clip=GlobalLock(h);if(clip){size_t avail=GlobalSize(h)/sizeof(wchar_t),cap=avail<QUERY_LIMIT+1?avail:QUERY_LIMIT+1;size_t n=wcsnlen(clip,cap);clipTruncated=n>QUERY_LIMIT;if(n>QUERY_LIMIT)n=QUERY_LIMIT;memcpy(current,clip,n*sizeof(wchar_t));current[n]=0;GlobalUnlock(h);}
  }CloseClipboard();}
- shown=TRUE;ShowWindow(win,SW_SHOWNORMAL);SetForegroundWindow(win);SetFocus(edit);
- searchUpdating=TRUE;SetWindowTextW(edit,current);searchUpdating=FALSE;SendMessage(edit,EM_SETSEL,(WPARAM)0,(LPARAM)-1);
- scheduleQuery();
+ shown=TRUE;searchUpdating=TRUE;SetWindowTextW(edit,current);searchUpdating=FALSE;scheduleQuery();
+ ShowWindow(win,SW_SHOWNORMAL);SetForegroundWindow(win);SetFocus(edit);SendMessage(edit,EM_SETSEL,0,-1);
 }
 static void drawButton(DRAWITEMSTRUCT *d){
  RECT r=d->rcItem;HDC dc=d->hDC;FillRect(dc,&r,bgBrush);wchar_t text[48];GetWindowTextW(d->hwndItem,text,48);
- BOOL active=d->hwndItem==runBtn||(d->hwndItem==pinBtn&&pinned);COLORREF color=active?accent:field;
+ BOOL pin=d->hwndItem==pinBtn;BOOL active=d->hwndItem==runBtn;COLORREF color=active?accent:pin&&pinned?sel:pin?bg:field;
  if(d->itemState&ODS_SELECTED)color=sel;shape(dc,color,r.left,r.top,r.right,r.bottom,px(9));COLORREF ink=active?(dark?RGB(26,35,50):RGB(255,255,255)):fg;
- if(d->hwndItem==pinBtn){
- int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;POINT v[]={{cx-px(6),cy-px(8)},{cx+px(6),cy-px(8)},{cx+px(4),cy-px(3)},{cx+px(7),cy+px(2)},{cx-px(7),cy+px(2)},{cx-px(4),cy-px(3)}};HPEN pen=CreatePen(PS_SOLID,px(1)+1,ink);HBRUSH brush=pinned?CreateSolidBrush(ink):(HBRUSH)GetStockObject(NULL_BRUSH);HGDIOBJ oldP=SelectObject(dc,pen),oldB=SelectObject(dc,brush);Polygon(dc,v,6);MoveToEx(dc,cx,cy+px(2),NULL);LineTo(dc,cx,cy+px(9));SelectObject(dc,oldB);SelectObject(dc,oldP);if(pinned)DeleteObject(brush);DeleteObject(pen);
+ if(pin){
+ ink=pinned?accent:muted;int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;POINT v[]={{cx-px(4),cy-px(6)},{cx+px(4),cy-px(6)},{cx+px(3),cy-px(2)},{cx+px(5),cy+px(1)},{cx-px(5),cy+px(1)},{cx-px(3),cy-px(2)}};HPEN pen=CreatePen(PS_SOLID,max(1,px(1)),ink);HBRUSH brush=pinned?CreateSolidBrush(ink):(HBRUSH)GetStockObject(NULL_BRUSH);HGDIOBJ oldP=SelectObject(dc,pen),oldB=SelectObject(dc,brush);Polygon(dc,v,6);MoveToEx(dc,cx,cy+px(1),NULL);LineTo(dc,cx,cy+px(7));SelectObject(dc,oldB);SelectObject(dc,oldP);if(pinned)DeleteObject(brush);DeleteObject(pen);
  }else label(dc,text,px(13),FW_NORMAL,ink,r.left,r.top,r.right,r.bottom);
 }
 static void drawPanel(void){
@@ -625,7 +628,7 @@ static LRESULT CALLBACK wndproc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
  case WM_CTLCOLORLISTBOX:{HDC dc=(HDC)wp;SetTextColor(dc,fg);SetBkColor(dc,bg);return (LRESULT)bgBrush;}
  case WM_MEASUREITEM:{MEASUREITEMSTRUCT *mi=(MEASUREITEMSTRUCT*)lp;mi->itemHeight=px(ROW_HEIGHT);return TRUE;}
  case WM_DRAWITEM:if(((DRAWITEMSTRUCT*)lp)->CtlType==ODT_BUTTON)drawButton((DRAWITEMSTRUCT*)lp);else drawRow((DRAWITEMSTRUCT*)lp);return TRUE;
- case WM_COMMAND:if(LOWORD(wp)==1001&&HIWORD(wp)==EN_CHANGE){if(shown&&!searchUpdating)scheduleQuery();return 0;}
+ case WM_COMMAND:if(LOWORD(wp)==1001&&HIWORD(wp)==EN_CHANGE){if(shown&&!searchUpdating&&!imeComposing)scheduleQuery();return 0;}
  if(LOWORD(wp)==1002&&(HIWORD(wp)==LBN_DBLCLK)){return 0;}
  if(LOWORD(wp)==1004&&HIWORD(wp)==EN_CHANGE&&translationMode&&!sourceUpdating){InterlockedIncrement(&uiGeneration);translationPending=FALSE;SetWindowTextW(translationEdit,L"");KillTimer(win,TIMER_LOCAL_INPUT);if(!liveDetail&&!imeComposing){wchar_t q[QUERY_LIMIT+1],cached[TRANSCAP];GetWindowTextW(sourceEdit,q,QUERY_LIMIT+1);trim(q);BOOL ok=FALSE;if(*q){ok=cacheGet(FALSE,q,cached);if(!ok&&nativeDictionary(q,cached,TRANSCAP)==1){InterlockedIncrement(&dictHits);cachePut(FALSE,q,cached);ok=TRUE;}if(ok)SetWindowTextW(translationEdit,cached);else SetTimer(win,TIMER_LOCAL_INPUT,600,NULL);}SecureZeroMemory(q,sizeof(q));SecureZeroMemory(cached,sizeof(cached));}return 0;}
  if(LOWORD(wp)==1010){returnToSearch();return 0;}
@@ -635,7 +638,7 @@ static LRESULT CALLBACK wndproc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
  if(LOWORD(wp)==1014){SetFocus(translationEdit);SendMessage(translationEdit,EM_SETSEL,0,-1);SendMessage(translationEdit,WM_COPY,0,0);return 0;}
  if(LOWORD(wp)==2001){activate(FALSE,NULL);return 0;}if(LOWORD(wp)==2002){DestroyWindow(h);return 0;}break;
  case WM_LBUTTONUP:break;
- case WM_TIMER:if(wp==TIMER_QUERY){sendJob();return 0;}
+ case WM_TIMER:if(wp==TIMER_QUERY){KillTimer(win,TIMER_QUERY);if(shown&&!translationMode&&!imeComposing&&*current)sendJob();return 0;}
  if(wp==TIMER_LOCAL_INPUT){KillTimer(win,TIMER_LOCAL_INPUT);if(shown&&translationMode&&!liveDetail&&!imeComposing)submitTranslation();return 0;}
  if(wp==TIMER_LOCAL_PREVIEW){KillTimer(win,TIMER_LOCAL_PREVIEW);if(shown&&!translationMode&&!localOnly&&!imeComposing&&previewState==1&&localPreviewEligible(current)){
   BOOL precise=FALSE;for(int i=0;i<rowCount;i++)if(preciseRow(&rows[i],current)||rowRank(&rows[i],current)>=940)precise=TRUE;
@@ -683,7 +686,7 @@ static int selftest(const wchar_t *report){
  fwprintf(f,L"URL=%d\nENCODING=%d\nAPPS=%d\nSETTINGS=%u\nAPP_ICONS=%d\nEVERYTHING_MATCHES=%u\nEVERYTHING_MS=%llu\n",urls,encoded,appCount,(unsigned)(sizeof(settings)/sizeof(settings[0])),icons,(unsigned)matches,(unsigned long long)dt);
   int aliasOK=aliasExact(L"wx weixin wechat",L"wx")&&aliasExact(L"wx weixin wechat",L"wechat")&&!aliasExact(L"wx weixin wechat",L"we");fwprintf(f,L"EXACT_ALIAS=%d\n",aliasOK);int onlineOK=TRUE;
  copyw(current,QUERY_LIMIT+1,L"hello");immediateRows();BOOL hasOffline=FALSE,hasOnline=FALSE;for(int i=0;i<rowCount;i++){hasOffline|=rows[i].kind==K_TRANSLATE;hasOnline|=rows[i].kind==K_GOOGLE_LIVE;}
- onlineOK=onlineOK&&hasOffline&&hasOnline;copyw(current,QUERY_LIMIT+1,L"");immediateRows();onlineOK=onlineOK&&rowCount==3;fwprintf(f,L"ONLINE_TRANSLATION=%d\n",onlineOK);
+ onlineOK=onlineOK&&hasOffline&&hasOnline;copyw(current,QUERY_LIMIT+1,L"");immediateRows();onlineOK=onlineOK&&rowCount==2;for(int i=0;i<rowCount;i++)onlineOK&=rows[i].kind!=K_TRANSLATE;fwprintf(f,L"ONLINE_TRANSLATION=%d\n",onlineOK);
  stopEvent=CreateEventW(NULL,TRUE,FALSE,NULL);wchar_t result[TRANSCAP];int transOK=onlineOK&&aliasOK;
  const wchar_t *test[]={L"recrystallization",L"The molybdenum alloy exhibits high-temperature strength.",L"钼合金具有良好的高温强度。"};
  for(int i=0;i<3;i++){ULONGLONG tick=GetTickCount64();translateOffline(test[i],0,result);BOOL ok=i==2?contains(result,L"molybdenum"):contains(result,i==0?L"结晶":L"钼");transOK&=ok;fwprintf(f,L"TRANSLATE_%d=%d %llu ms %ls\n",i,ok,(unsigned long long)(GetTickCount64()-tick),result);}
@@ -722,12 +725,17 @@ static int panelSelftest(const wchar_t *report){
  SetWindowTextW(edit,L"notepad.exe");scheduleQuery();deadline=GetTickCount64()+8000;BOOL fileRepeat=FALSE;
  while(GetTickCount64()<deadline&&!fileRepeat){while(PeekMessageW(&m,NULL,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}for(int i=0;i<rowCount;i++)if(rows[i].kind==K_FILE&&contains(rows[i].title,L"notepad.exe"))fileRepeat=TRUE;Sleep(20);}
  SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL fileBack=!localOnly&&!pinned&&shown&&!wcscmp(current,original);
- SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL esc3=!shown;
+ SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL esc3=shown&&!localOnly&&!translationMode&&!*current&&GetWindowTextLengthW(edit)==0&&rowCount==2;
+ BOOL noBlankLocal=TRUE;for(int i=0;i<rowCount;i++)noBlankLocal&=rows[i].kind!=K_TRANSLATE;
+ SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL emptyEsc=shown&&!*current;
+ SetWindowTextW(edit,L"hello");SendMessageW(list,WM_KEYDOWN,VK_ESCAPE,0);BOOL listEsc=shown&&GetWindowTextLengthW(edit)==0&&rowCount==2;
+ SetWindowTextW(edit,L"hello");visualTest=FALSE;SendMessageW(win,WM_ACTIVATE,WA_INACTIVE,0);BOOL outsideHide=!shown;visualTest=TRUE;
+ fwprintf(f,L"ESC_CLEAR=%d\nEMPTY_ESC_STAYS=%d\nLIST_ESC_CLEAR=%d\nOUTSIDE_HIDE=%d\nNO_BLANK_LOCAL=%d\n",esc3,emptyEsc,listEsc,outsideHide,noBlankLocal);
  Row rg={0},rb={0};rg.kind=K_GOOGLE;rb.kind=K_BING;int beforeRank=rowRank(&rb,L"search");for(int i=0;i<8;i++)recordAction(K_BING);BOOL learn=rowRank(&rb,L"search")>beforeRank&&rowRank(&rb,L"search")>rowRank(&rg,L"search");
  fwprintf(f,L"FILE_PIN=%d\nFILE_FIRST=%d\nFILE_REPEAT=%d\nFILE_BACK=%d\nGOOGLE_CACHE=%d\nADAPTIVE_ORDER=%d\n",filePin,fileFirst,fileRepeat,fileBack,googleCache,learn);
- fwprintf(f,L"AUTO_LOCAL=%d\nNO_AUTO_GOOGLE=%d\nGOOGLE_FIRST=%d\nGOOGLE_REPEAT=%d\nUNPIN=%d\nREPIN=%d\nESC_BACK=%d\nLOCAL_FIRST=%d\nLOCAL_REPEAT=%d\nESC_BACK_LOCAL=%d\nESC_HIDE=%d\n",autoLocal,idle,first,second,unpin,repin,esc1,off,off2,esc2,esc3);
+ fwprintf(f,L"AUTO_LOCAL=%d\nNO_AUTO_GOOGLE=%d\nGOOGLE_FIRST=%d\nGOOGLE_REPEAT=%d\nUNPIN=%d\nREPIN=%d\nESC_BACK=%d\nLOCAL_FIRST=%d\nLOCAL_REPEAT=%d\nESC_BACK_LOCAL=%d\nESC_CLEAR_AFTER_FILE=%d\n",autoLocal,idle,first,second,unpin,repin,esc1,off,off2,esc2,esc3);
  SetEvent(stopEvent);WaitForSingleObject(workerThread,3000);WaitForSingleObject(liveThread,4000);DestroyWindow(win);fclose(f);
- return autoLocal&&idle&&first&&second&&unpin&&repin&&esc1&&off&&off2&&esc2&&esc3&&filePin&&fileFirst&&fileRepeat&&fileBack&&googleCache&&learn?0:1;
+ return autoLocal&&idle&&first&&second&&unpin&&repin&&esc1&&off&&off2&&esc2&&esc3&&emptyEsc&&listEsc&&outsideHide&&noBlankLocal&&filePin&&fileFirst&&fileRepeat&&fileBack&&googleCache&&learn?0:1;
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR raw,int show){
  (void)prev;(void)show;(void)raw;inst=h;moduleDir();
