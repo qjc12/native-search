@@ -509,7 +509,7 @@ static void hide(void){shown=FALSE;imeComposing=FALSE;clipTruncated=FALSE;KillTi
 static void returnToSearch(void){BOOL restore=localOnly;clearTranslation();localOnly=FALSE;if(restore){searchUpdating=TRUE;SetWindowTextW(edit,baseQuery);searchUpdating=FALSE;SecureZeroMemory(baseQuery,sizeof(baseQuery));}SendMessage(edit,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索或粘贴内容");SetWindowPos(win,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);scheduleQuery();SetFocus(edit);SendMessage(edit,EM_SETSEL,0,-1);}
 static void escapeSearch(void){
  if(translationMode||localOnly){returnToSearch();return;}
- if(GetWindowTextLengthW(edit)>0){clipTruncated=FALSE;searchUpdating=TRUE;SetWindowTextW(edit,L"");SendMessage(edit,EM_EMPTYUNDOBUFFER,0,0);searchUpdating=FALSE;scheduleQuery();}SetFocus(edit);
+ if(GetWindowTextLengthW(edit)>0){clipTruncated=FALSE;searchUpdating=TRUE;SetWindowTextW(edit,L"");SendMessage(edit,EM_EMPTYUNDOBUFFER,0,0);searchUpdating=FALSE;scheduleQuery();SetFocus(edit);}else hide();
 }
 static void submitTranslation(void){
  if(!translationMode)return;KillTimer(win,TIMER_LOCAL_INPUT);wchar_t q[QUERY_LIMIT+1];GetWindowTextW(sourceEdit,q,QUERY_LIMIT+1);trim(q);
@@ -796,15 +796,17 @@ static int panelSelftest(const wchar_t *report){
  fwprintf(f,L"MAIN_CENTER=%d\nTRANS_CENTER=%d\nFILE_CENTER=%d\nDRAG_PRESERVED=%d\n",mainCenter,transCenter,fileCenter,dragKept);
  fwprintf(f,L"MAIN_COMPACT=%d\nTRANS_COMPACT=%d\nFILE_COMPACT=%d\nHIT_TEST=%d\nMAIN_RESIZE=%d\nTRANS_RESIZE=%d\nFILE_RESIZE=%d\n",compact,transCompact,fileCompact,hits,mainResize,transResize,fileResize);
  BOOL noBlankLocal=TRUE;for(int i=0;i<rowCount;i++)noBlankLocal&=rows[i].kind!=K_TRANSLATE;
- SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL emptyEsc=shown&&!*current;
+ SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,1L<<30);BOOL heldEsc=shown&&!*current;
+ SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL emptyEsc=!shown&&!*current;shown=TRUE;
  SetWindowTextW(edit,L"hello");SendMessageW(list,WM_KEYDOWN,VK_ESCAPE,0);BOOL listEsc=shown&&GetWindowTextLengthW(edit)==0&&rowCount==2;
+ SendMessageW(list,WM_KEYDOWN,VK_ESCAPE,0);BOOL listHide=!shown;shown=TRUE;
  SetWindowTextW(edit,L"hello");visualTest=FALSE;SendMessageW(win,WM_ACTIVATE,WA_INACTIVE,0);BOOL outsideHide=!shown;visualTest=TRUE;
- fwprintf(f,L"ESC_CLEAR=%d\nEMPTY_ESC_STAYS=%d\nLIST_ESC_CLEAR=%d\nOUTSIDE_HIDE=%d\nNO_BLANK_LOCAL=%d\n",esc3,emptyEsc,listEsc,outsideHide,noBlankLocal);
+ fwprintf(f,L"ESC_CLEAR=%d\nEMPTY_ESC_HIDES=%d\nHELD_ESC_STAYS=%d\nLIST_ESC_CLEAR=%d\nLIST_ESC_HIDES=%d\nOUTSIDE_HIDE=%d\nNO_BLANK_LOCAL=%d\n",esc3,emptyEsc,heldEsc,listEsc,listHide,outsideHide,noBlankLocal);
  Row rg={0},rb={0};rg.kind=K_GOOGLE;rb.kind=K_BING;int beforeRank=rowRank(&rb,L"search");for(int i=0;i<8;i++)recordAction(K_BING);BOOL learn=rowRank(&rb,L"search")>beforeRank&&rowRank(&rb,L"search")>rowRank(&rg,L"search");
  fwprintf(f,L"FILE_PIN=%d\nFILE_FIRST=%d\nFILE_REPEAT=%d\nFILE_BACK=%d\nGOOGLE_CACHE=%d\nADAPTIVE_ORDER=%d\n",filePin,fileFirst,fileRepeat,fileBack,googleCache,learn);
  fwprintf(f,L"AUTO_LOCAL=%d\nNO_AUTO_GOOGLE=%d\nGOOGLE_FIRST=%d\nGOOGLE_REPEAT=%d\nUNPIN=%d\nREPIN=%d\nESC_BACK=%d\nLOCAL_FIRST=%d\nLOCAL_REPEAT=%d\nESC_BACK_LOCAL=%d\nESC_CLEAR_AFTER_FILE=%d\n",autoLocal,idle,first,second,unpin,repin,esc1,off,off2,esc2,esc3);
  SetEvent(stopEvent);WaitForSingleObject(workerThread,3000);WaitForSingleObject(liveThread,4000);DestroyWindow(win);fclose(f);
- return autoLocal&&idle&&first&&second&&unpin&&repin&&esc1&&off&&off2&&esc2&&esc3&&emptyEsc&&listEsc&&outsideHide&&noBlankLocal&&filePin&&fileFirst&&fileRepeat&&fileBack&&googleCache&&learn&&compact&&transCompact&&fileCompact&&hits&&mainResize&&transResize&&fileResize&&mainCenter&&transCenter&&fileCenter&&dragKept?0:1;
+ return autoLocal&&idle&&first&&second&&unpin&&repin&&esc1&&off&&off2&&esc2&&esc3&&emptyEsc&&heldEsc&&listEsc&&listHide&&outsideHide&&noBlankLocal&&filePin&&fileFirst&&fileRepeat&&fileBack&&googleCache&&learn&&compact&&transCompact&&fileCompact&&hits&&mainResize&&transResize&&fileResize&&mainCenter&&transCenter&&fileCenter&&dragKept?0:1;
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR raw,int show){
  (void)prev;(void)show;(void)raw;inst=h;moduleDir();
