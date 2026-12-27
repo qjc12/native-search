@@ -11,3 +11,6 @@ runtime/
 离线翻译/
 安装包/
 self-test.txt
+
+*.nsd
+*.nsd.tmp

@@ -27,7 +27,7 @@ def dictionary(text):
 def main():
     text=sys.stdin.buffer.read(16384).decode("utf-8").strip()
     if not text: raise ValueError("empty input")
-    result=dictionary(text)
+    result=None if '--skip-dictionary' in sys.argv[1:] else dictionary(text)
     if result:
         sys.stdout.buffer.write(("OK\n"+result.replace("\n","\r\n")).encode("utf-8"))
         return

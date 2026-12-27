@@ -1,4 +1,4 @@
-﻿param([string]$Root=(Split-Path $PSScriptRoot),[switch]$SkipDictionary)
+param([string]$Root=(Split-Path $PSScriptRoot),[switch]$SkipDictionary)
 $ErrorActionPreference='Stop'
 $d=Join-Path $Root '离线翻译';New-Item -ItemType Directory -Force -Path $d|Out-Null
 function Run-Python([string[]]$Arguments){& $python @Arguments;if($LASTEXITCODE){throw "Python step failed: $($Arguments[0])"}}
@@ -27,5 +27,6 @@ if(!$SkipDictionary -and (!(Test-Path "$d\offline_words.tsv.gz") -or !(Test-Path
  Run-Python @("$tools\build_dictionary_details.py","$baseline\offline_words.tsv.gz",$csv,"$baseline\word_details.tsv.gz")
  Run-Python @("$tools\build_expanded_dictionary.py",$csv,$baseline,$d)
 }
+if(!$SkipDictionary -and (Test-Path "$d\offline_words.tsv.gz") -and (Test-Path "$d\reverse_words.tsv.gz") -and (Test-Path "$d\word_details.tsv.gz")){Run-Python @((Join-Path $PSScriptRoot 'dictionary\build_native_index.py'),$d)}
 foreach($n in @('ECDICT-LICENSE.txt','ECDICT-DETAILS-NOTICE.md')){$p=Join-Path (Join-Path $PSScriptRoot 'dictionary') $n;if(Test-Path -LiteralPath $p){Copy-Item -LiteralPath $p -Destination $d -Force}}
 Write-Host 'Offline translation is ready.'
