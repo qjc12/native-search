@@ -1,4 +1,4 @@
-param([string]$Zig="",[string]$Output=(Join-Path (Split-Path $PSScriptRoot) '安装包\v0.1.8'))
+param([string]$Zig="",[string]$Output=(Join-Path (Split-Path $PSScriptRoot) '安装包\v0.1.9'))
 $ErrorActionPreference='Stop'
 if(!$Zig){
  $cmd=Get-Command zig -ErrorAction SilentlyContinue

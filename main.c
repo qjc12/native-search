@@ -23,6 +23,9 @@
 #define MAX_APPS 600
 #define FILE_LIMIT 24
 #define ROW_HEIGHT 44
+#define DEFAULT_MAIN_HEIGHT (82+ROW_HEIGHT*6)
+#define DEFAULT_FILE_HEIGHT 390
+#define DEFAULT_TRANS_HEIGHT 350
 #define TIMER_QUERY 100
 #define TIMER_LOCAL_PREVIEW 101
 #define TIMER_LOCAL_INPUT 102
@@ -78,6 +81,10 @@ static HFONT fQuery,fTitle,fSub,fBadge;
 static HBRUSH bgBrush,editBrush;
 static COLORREF bg,field,fg,muted,border,sel,accent;
 static UINT dpi=96;
+/* Separate preferred sizes for main, file and translation windows, in DIPs.
+   Main page grows to content up to its saved height limit. */
+static DWORD panelWidths[3]={610,610,610},panelHeights[3]={DEFAULT_MAIN_HEIGHT,DEFAULT_FILE_HEIGHT,DEFAULT_TRANS_HEIGHT};
+static BOOL inSizeMove=FALSE,sizeChanged=FALSE;static RECT dragStart;
 static HICON appIcon;
 static BOOL visualTest=FALSE,selectionTouched=FALSE,imeComposing=FALSE;static int wheelRemainder=0,pressedKind=-1;static wchar_t pressedTarget[PATH_LIMIT];static BOOL dark,localOnly,shown=FALSE,clipTruncated=FALSE,translationMode=FALSE;
 static int usePrimary=0, registeredPaste=0, registeredEmpty=0;
@@ -388,13 +395,22 @@ static void makeFonts(void){
  SendMessage(edit,WM_SETFONT,(WPARAM)fQuery,TRUE);if(translationEdit)SendMessage(translationEdit,WM_SETFONT,(WPARAM)fTitle,TRUE);if(sourceEdit)SendMessage(sourceEdit,WM_SETFONT,(WPARAM)fTitle,TRUE);SendMessage(list,WM_SETFONT,(WPARAM)fTitle,TRUE);SendMessage(list,LB_SETITEMHEIGHT,0,px(ROW_HEIGHT));
 }
 static void moveControl(HWND child,int x,int y,int w,int h,BOOL repaint){if(!child)return;RECT r;GetWindowRect(child,&r);MapWindowPoints(NULL,win,(POINT*)&r,2);if(r.left!=x||r.top!=y||r.right-r.left!=w||r.bottom-r.top!=h)MoveWindow(child,x,y,w,h,repaint);}
-static void resizePanel(void){
- RECT rc;GetWindowRect(win,&rc);MONITORINFO mi={sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&mi);
- int maxRows=(mi.rcWork.bottom-rc.top-px(100))/px(ROW_HEIGHT);if(maxRows<3)maxRows=3;if(maxRows>10)maxRows=10;int n=rowCount>maxRows?maxRows:rowCount;
- int h=px(translationMode?430:localOnly?530:68+(n?ROW_HEIGHT*n+14:0));int maxH=mi.rcWork.bottom-mi.rcWork.top;if(h>maxH)h=maxH;
- int w=px(610);if(w>mi.rcWork.right-mi.rcWork.left)w=mi.rcWork.right-mi.rcWork.left;int x=rc.left,y=rc.top;if(x+w>mi.rcWork.right)x=mi.rcWork.right-w;if(x<mi.rcWork.left)x=mi.rcWork.left;if(y+h>mi.rcWork.bottom)y=mi.rcWork.bottom-h;if(y<mi.rcWork.top)y=mi.rcWork.top;
- if(rc.left!=x||rc.top!=y||rc.right-rc.left!=w||rc.bottom-rc.top!=h)SetWindowPos(win,NULL,x,y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
- if(localOnly){moveControl(edit,px(55),px(54),w-px(80),px(39),TRUE);moveControl(list,px(10),px(105),w-px(20),max(px(44),h-px(115)),TRUE);}else{moveControl(edit,px(64),px(18),w-px(89),px(39),TRUE);moveControl(list,px(10),px(74),w-px(20),px(ROW_HEIGHT*n),TRUE);}
+static int panelMode(void){return translationMode?2:localOnly?1:0;}
+static int minPanelHeight(void){return translationMode?300:localOnly?204:170;}
+static void loadPanelSizes(void){
+ DWORD n=sizeof(panelWidths),ws[3],hs[3];const wchar_t *key=L"Software\\JieH\\NativeSearch";
+ if(RegGetValueW(HKEY_CURRENT_USER,key,L"PanelWidths",RRF_RT_REG_BINARY,NULL,ws,&n)==ERROR_SUCCESS&&n==sizeof(ws))
+  for(int i=0;i<3;i++)panelWidths[i]=max(420,min(1600,ws[i]));
+ n=sizeof(hs);if(RegGetValueW(HKEY_CURRENT_USER,key,L"PanelHeights",RRF_RT_REG_BINARY,NULL,hs,&n)==ERROR_SUCCESS&&n==sizeof(hs))
+  for(int i=0;i<3;i++)panelHeights[i]=max(i==2?300:i==1?204:170,min(1400,hs[i]));
+}
+static void savePanelSizes(void){if(visualTest)return;const wchar_t *key=L"Software\\JieH\\NativeSearch";
+ RegSetKeyValueW(HKEY_CURRENT_USER,key,L"PanelWidths",REG_BINARY,panelWidths,sizeof(panelWidths));
+ RegSetKeyValueW(HKEY_CURRENT_USER,key,L"PanelHeights",REG_BINARY,panelHeights,sizeof(panelHeights));}
+static void layoutPanel(void){
+ RECT r;GetClientRect(win,&r);int w=r.right,h=r.bottom;
+ int n=min(rowCount,max(0,(h-px(82))/max(1,px(ROW_HEIGHT))));
+ if(localOnly){moveControl(edit,px(55),px(54),w-px(80),px(39),TRUE);moveControl(list,px(10),px(105),w-px(20),max(px(44),((h-px(115))/max(1,px(ROW_HEIGHT)))*px(ROW_HEIGHT)),TRUE);}else{moveControl(edit,px(64),px(18),w-px(89),px(39),TRUE);moveControl(list,px(10),px(74),w-px(20),px(ROW_HEIGHT*n),TRUE);}
  ShowWindow(edit,translationMode?SW_HIDE:SW_SHOWNA);
  ShowWindow(list,(n||localOnly)&&!translationMode?SW_SHOWNA:SW_HIDE);
  if(translationMode){
@@ -410,6 +426,25 @@ static void resizePanel(void){
  if(localOnly){moveControl(backBtn,px(12),px(10),px(44),px(34),TRUE);moveControl(pinBtn,w-px(44),px(13),px(28),px(28),TRUE);}
  HWND buttons[]={sourceEdit,translationEdit,pasteBtn,runBtn,copyBtn};for(int i=0;i<5;i++)if(buttons[i])ShowWindow(buttons[i],translationMode?SW_SHOWNA:SW_HIDE);ShowWindow(backBtn,(translationMode||localOnly)?SW_SHOWNA:SW_HIDE);ShowWindow(pinBtn,(translationMode||localOnly)?SW_SHOWNA:SW_HIDE);
  InvalidateRect(win,NULL,TRUE);
+}
+static void resizePanel(void){
+ if(inSizeMove){layoutPanel();return;}
+ RECT rc;GetWindowRect(win,&rc);MONITORINFO mi={sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&mi);
+ int mode=panelMode(),maxH=mi.rcWork.bottom-mi.rcWork.top,maxW=mi.rcWork.right-mi.rcWork.left;
+ int h=px(panelHeights[mode]);
+ if(!mode)h=px(82)+min(rowCount,max(2,(h-px(82))/max(1,px(ROW_HEIGHT))))*px(ROW_HEIGHT);
+ h=min(h,maxH);int w=min(px(panelWidths[mode]),maxW);
+ int x=max(mi.rcWork.left,min(rc.left,mi.rcWork.right-w)),y=max(mi.rcWork.top,min(rc.top,mi.rcWork.bottom-h));
+ if(rc.left!=x||rc.top!=y||rc.right-rc.left!=w||rc.bottom-rc.top!=h)SetWindowPos(win,NULL,x,y,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
+ layoutPanel();
+}
+static LRESULT hitPanel(int x,int y,int w,int h){
+ int edge=px(7);BOOL l=x<edge,r=x>=w-edge,t=y<edge,b=y>=h-edge;
+ if(t&&l)return HTTOPLEFT;if(t&&r)return HTTOPRIGHT;if(b&&l)return HTBOTTOMLEFT;if(b&&r)return HTBOTTOMRIGHT;
+ if(l)return HTLEFT;if(r)return HTRIGHT;if(t)return HTTOP;if(b)return HTBOTTOM;
+ if(translationMode||localOnly){if(y<px(46)&&x>=px(58)&&x<w-px(50))return HTCAPTION;}
+ else if(y<px(65)&&(x<px(58)||y<px(18)||y>=px(57)||x>w-px(20)))return HTCAPTION;
+ return HTCLIENT;
 }
 static void fillList(int keep){
  int old=keep?(int)SendMessage(list,LB_GETCURSEL,0,0):0;
@@ -563,10 +598,10 @@ static void activate(BOOL paste,const wchar_t *demo){
  if(shown&&IsWindowVisible(win)){if(translationMode){SetForegroundWindow(win);if(paste)pasteTranslation();else SetFocus(sourceEdit);return;}if(localOnly){SetForegroundWindow(win);SetFocus(edit);if(paste){wchar_t q[QUERY_LIMIT+1];if(clipboardText(q,QUERY_LIMIT+1)){searchUpdating=TRUE;SetWindowTextW(edit,q);searchUpdating=FALSE;scheduleQuery();}SecureZeroMemory(q,sizeof(q));}SendMessage(edit,EM_SETSEL,0,-1);return;}hide();return;}
  current[0]=0;localOnly=FALSE;clipTruncated=FALSE;getTheme();
  POINT pt;GetCursorPos(&pt);HMONITOR m=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);MONITORINFO mi={sizeof(mi)};GetMonitorInfoW(m,&mi);
- UINT d=GetDpiForWindow(win);if(d)dpi=d;makeFonts();int width=px(610);
+ UINT d=GetDpiForWindow(win);if(d)dpi=d;makeFonts();int width=min(px(panelWidths[0]),mi.rcWork.right-mi.rcWork.left);
  int x=mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-width)/2,y=mi.rcWork.top+(mi.rcWork.bottom-mi.rcWork.top)/6;
  SetWindowPos(win,HWND_TOPMOST,x,y,width,px(68),SWP_NOACTIVATE);
- UINT actual=GetDpiForWindow(win);if(actual&&actual!=dpi){dpi=actual;makeFonts();}width=px(610);x=mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-width)/2;SetWindowPos(win,HWND_TOPMOST,x,y,width,px(68),SWP_NOACTIVATE);
+ UINT actual=GetDpiForWindow(win);if(actual&&actual!=dpi){dpi=actual;makeFonts();}width=min(px(panelWidths[0]),mi.rcWork.right-mi.rcWork.left);x=mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-width)/2;SetWindowPos(win,HWND_TOPMOST,x,y,width,px(68),SWP_NOACTIVATE);
  if(demo)copyw(current,QUERY_LIMIT+1,demo);
  else if(paste&&OpenClipboard(win)){
  HANDLE h=GetClipboardData(CF_UNICODETEXT);if(h){
@@ -601,12 +636,25 @@ static void drawPanel(void){
  }else{
  ellipseLine(dc,muted,px(2),px(23),px(23),px(43),px(43));line(dc,muted,px(2),px(40),px(40),px(49),px(49));
  if(rowCount)line(dc,border,px(1),px(16),px(67),w-px(16),px(67));}
+ /* A small grip without extra footer text. */
+ COLORREF grip=border;for(int i=0;i<3;i++)line(dc,grip,max(1,px(1)),w-px(7+4*i),h-px(5),w-px(5),h-px(7+4*i));
  BitBlt(target,0,0,w,h,dc,0,0,SRCCOPY);SelectObject(dc,old);DeleteObject(buf);DeleteDC(dc);EndPaint(win,&ps);
 }
 static LRESULT CALLBACK wndproc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_NCCALCSIZE:if(wp)return 0;break;
- case WM_NCHITTEST:if(translationMode||localOnly){POINT pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(h,&pt);if(pt.y<px(46)&&pt.x>=px(58)&&pt.x<px(340))return HTCAPTION;}return HTCLIENT;
+ case WM_NCHITTEST:{POINT pt={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};RECT r;ScreenToClient(h,&pt);GetClientRect(h,&r);return hitPanel(pt.x,pt.y,r.right,r.bottom);}
+ case WM_GETMINMAXINFO:{MINMAXINFO *info=(MINMAXINFO*)lp;MONITORINFO mi={sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);
+  int mw=mi.rcWork.right-mi.rcWork.left,mh=mi.rcWork.bottom-mi.rcWork.top;
+  info->ptMinTrackSize.x=min(px(420),mw);info->ptMinTrackSize.y=min(px(minPanelHeight()),mh);
+  info->ptMaxTrackSize.x=min(px(1600),mw);info->ptMaxTrackSize.y=min(px(1400),mh);return 0;}
+ case WM_ENTERSIZEMOVE:inSizeMove=TRUE;sizeChanged=FALSE;GetWindowRect(h,&dragStart);return 0;
+ case WM_SIZING:sizeChanged=TRUE;return TRUE;
+ case WM_SIZE:if(inSizeMove&&edit&&list)layoutPanel();return 0;
+ case WM_EXITSIZEMOVE:{RECT r;GetWindowRect(h,&r);inSizeMove=FALSE;
+  if(sizeChanged){int mode=panelMode();if(r.right-r.left!=dragStart.right-dragStart.left)panelWidths[mode]=max(420,min(1600,MulDiv(r.right-r.left,96,dpi)));if(r.bottom-r.top!=dragStart.bottom-dragStart.top)panelHeights[mode]=max(minPanelHeight(),min(1400,MulDiv(r.bottom-r.top,96,dpi)));savePanelSizes();}
+  sizeChanged=FALSE;resizePanel();return 0;}
+
  case WM_CREATE:win=h;dpi=GetDpiForWindow(h);if(!dpi)dpi=96;getTheme();
  edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL|WS_TABSTOP,0,0,0,0,h,(HMENU)1001,inst,NULL);
  list=CreateWindowExW(0,L"LISTBOX",L"",WS_CHILD|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,0,0,0,0,h,(HMENU)1002,inst,NULL);
@@ -661,7 +709,7 @@ static LRESULT CALLBACK wndproc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
  }freePacket(p);}return 0;}
  case WM_HOTKEY:if(wp==HK_PASTE)activate(TRUE,NULL);else if(wp==HK_EMPTY)activate(FALSE,NULL);return 0;
  case MSG_OPEN:if(!shown)activate(FALSE,NULL);return 0;
- case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE&&shown&&!visualTest&&!((translationMode||localOnly)&&pinned))hide();return 0;
+ case WM_ACTIVATE:if(LOWORD(wp)==WA_INACTIVE&&shown&&!visualTest&&!inSizeMove&&!((translationMode||localOnly)&&pinned))hide();return 0;
  case WM_DPICHANGED:dpi=HIWORD(wp);if(edit&&list){RECT *suggested=(RECT*)lp;SetWindowPos(h,NULL,suggested->left,suggested->top,suggested->right-suggested->left,suggested->bottom-suggested->top,SWP_NOZORDER|SWP_NOACTIVATE);makeFonts();resizePanel();}return 0;
  case WM_SETTINGCHANGE:if(shown)getTheme();return 0;
  case MSG_TRAY:if(lp==WM_LBUTTONUP){if(!shown)activate(FALSE,NULL);return 0;}if(lp==WM_RBUTTONUP){
@@ -705,27 +753,39 @@ static int panelSelftest(const wchar_t *report){
  FILE *f=_wfopen(report,L"wt, ccs=UTF-8");if(!f)return 2;
  InitCommonControls();CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);InitializeCriticalSection(&workCS);
  workEvent=CreateEventW(NULL,FALSE,FALSE,NULL);stopEvent=CreateEventW(NULL,TRUE,FALSE,NULL);liveEvent=CreateEventW(NULL,FALSE,FALSE,NULL);visualTest=TRUE;
- WNDCLASSW wc={0};wc.hInstance=inst;wc.lpfnWndProc=wndproc;wc.lpszClassName=L"NativeSearch.Tests.v016";RegisterClassW(&wc);
- win=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"NativeSearch test",WS_POPUP|WS_CLIPCHILDREN,100,100,610,430,NULL,NULL,inst,NULL);
+ WNDCLASSW wc={0};wc.hInstance=inst;wc.lpfnWndProc=wndproc;wc.lpszClassName=L"NativeSearch.Tests.v019";RegisterClassW(&wc);
+ win=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"NativeSearch test",WS_POPUP|WS_THICKFRAME|WS_CLIPCHILDREN,100,100,610,430,NULL,NULL,inst,NULL);
  if(!win){fclose(f);return 3;}workerThread=CreateThread(NULL,0,worker,NULL,0,NULL);liveThread=CreateThread(NULL,0,liveWorker,NULL,0,NULL);
  shown=TRUE;SetWindowTextW(edit,L"The molybdenum alloy exhibits high-temperature strength.");scheduleQuery();
  BOOL idle=googleRequests==0&&rows[0].kind==K_GOOGLE_LIVE&&!translationMode;
+ RECT wr;GetWindowRect(win,&wr);BOOL compact=wr.bottom-wr.top<=px(DEFAULT_MAIN_HEIGHT);
+ BOOL hits=hitPanel(px(2),px(35),px(610),px(346))==HTLEFT&&hitPanel(px(25),px(32),px(610),px(346))==HTCAPTION&&hitPanel(px(300),px(33),px(610),px(346))==HTCLIENT&&hitPanel(px(607),px(343),px(610),px(346))==HTBOTTOMRIGHT;
  ULONGLONG until=GetTickCount64()+12000;MSG m;while(previewState!=2&&GetTickCount64()<until){while(PeekMessageW(&m,NULL,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}Sleep(20);}
  BOOL autoLocal=previewState==2&&contains(previewText,L"钼")&&googleRequests==0;
- openTranslation(TRUE,current);BOOL first=translationMode&&pinned&&waitPanelResult(12000,L"钼");wchar_t debug[TRANSCAP];GetWindowTextW(translationEdit,debug,TRANSCAP);fwprintf(f,L"GOOGLE_FIRST_TEXT=%ls\n",debug);
+ openTranslation(TRUE,current);GetWindowRect(win,&wr);BOOL transCompact=wr.bottom-wr.top==px(DEFAULT_TRANS_HEIGHT);
+ SendMessageW(win,WM_ENTERSIZEMOVE,0,0);RECT sizing=wr;sizing.right=sizing.left+px(520);sizing.bottom=sizing.top+px(320);
+ SendMessageW(win,WM_SIZING,WMSZ_BOTTOMRIGHT,(LPARAM)&sizing);SetWindowPos(win,NULL,0,0,px(520),px(320),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);SendMessageW(win,WM_EXITSIZEMOVE,0,0);
+ GetWindowRect(win,&wr);RECT srcBounds,outBounds;GetWindowRect(sourceEdit,&srcBounds);GetWindowRect(translationEdit,&outBounds);
+ BOOL transResize=panelWidths[2]==520&&panelHeights[2]==320&&wr.right-wr.left==px(520)&&wr.bottom-wr.top==px(320)&&outBounds.bottom<=wr.bottom&&srcBounds.bottom<outBounds.top;
+ BOOL first=translationMode&&pinned&&waitPanelResult(12000,L"钼");wchar_t debug[TRANSCAP];GetWindowTextW(translationEdit,debug,TRANSCAP);fwprintf(f,L"GOOGLE_FIRST_TEXT=%ls\n",debug);
  setSource(L"钼合金具有良好的高温强度。");submitTranslation();BOOL second=waitPanelResult(10000,L"molybdenum")&&translationMode;unsigned gr=googleRequests;LONG ch=cacheHits;submitTranslation();GetWindowTextW(translationEdit,debug,TRANSCAP);BOOL googleCache=googleRequests==gr&&cacheHits>ch&&contains(debug,L"molybdenum");
  SendMessageW(win,WM_COMMAND,1011,0);BOOL unpin=!pinned&&translationMode;SendMessageW(win,WM_COMMAND,1011,0);BOOL repin=pinned;
  SendMessageW(sourceEdit,WM_KEYDOWN,VK_ESCAPE,0);BOOL esc1=shown&&!translationMode&&!pinned&&contains(current,L"molybdenum");
  openTranslation(FALSE,L"recrystallization");BOOL off=waitPanelResult(15000,L"结晶")&&translationMode&&pinned;
  SetWindowTextW(sourceEdit,L"The molybdenum alloy exhibits high-temperature strength.");SendMessageW(win,WM_COMMAND,MAKEWPARAM(1004,EN_CHANGE),(LPARAM)sourceEdit);BOOL off2=waitPanelResult(15000,L"钼")&&translationMode;GetWindowTextW(translationEdit,debug,TRANSCAP);fwprintf(f,L"LOCAL_REPEAT_TEXT=%ls\n",debug);
  SendMessageW(translationEdit,WM_KEYDOWN,VK_ESCAPE,0);BOOL esc2=shown&&!translationMode;
- wchar_t original[QUERY_LIMIT+1];copyw(original,QUERY_LIMIT+1,current);openLocalSearch();BOOL filePin=localOnly&&pinned&&shown;
+ wchar_t original[QUERY_LIMIT+1];copyw(original,QUERY_LIMIT+1,current);openLocalSearch();BOOL filePin=localOnly&&pinned&&shown;GetWindowRect(win,&wr);BOOL fileCompact=wr.bottom-wr.top==px(DEFAULT_FILE_HEIGHT);
+ SendMessageW(win,WM_ENTERSIZEMOVE,0,0);sizing=wr;sizing.bottom=sizing.top+px(280);SendMessageW(win,WM_SIZING,WMSZ_BOTTOM,(LPARAM)&sizing);SetWindowPos(win,NULL,0,0,px(610),px(280),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);SendMessageW(win,WM_EXITSIZEMOVE,0,0);
+ RECT fileBounds;GetWindowRect(win,&wr);GetWindowRect(list,&fileBounds);BOOL fileResize=panelHeights[1]==280&&wr.bottom-wr.top==px(280)&&fileBounds.bottom<=wr.bottom;
  SetWindowTextW(edit,L"explorer.exe");scheduleQuery();ULONGLONG deadline=GetTickCount64()+8000;BOOL fileFirst=FALSE;
  while(GetTickCount64()<deadline&&!fileFirst){while(PeekMessageW(&m,NULL,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}for(int i=0;i<rowCount;i++)if(rows[i].kind==K_FILE&&contains(rows[i].title,L"explorer.exe"))fileFirst=TRUE;Sleep(20);}
  SetWindowTextW(edit,L"notepad.exe");scheduleQuery();deadline=GetTickCount64()+8000;BOOL fileRepeat=FALSE;
  while(GetTickCount64()<deadline&&!fileRepeat){while(PeekMessageW(&m,NULL,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}for(int i=0;i<rowCount;i++)if(rows[i].kind==K_FILE&&contains(rows[i].title,L"notepad.exe"))fileRepeat=TRUE;Sleep(20);}
  SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL fileBack=!localOnly&&!pinned&&shown&&!wcscmp(current,original);
  SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL esc3=shown&&!localOnly&&!translationMode&&!*current&&GetWindowTextLengthW(edit)==0&&rowCount==2;
+ SetWindowTextW(edit,L"hello");GetWindowRect(win,&wr);SendMessageW(win,WM_ENTERSIZEMOVE,0,0);sizing=wr;sizing.right=sizing.left+px(490);sizing.bottom=sizing.top+px(214);SendMessageW(win,WM_SIZING,WMSZ_BOTTOMRIGHT,(LPARAM)&sizing);SetWindowPos(win,NULL,0,0,px(490),px(214),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);SendMessageW(win,WM_EXITSIZEMOVE,0,0);
+ GetWindowRect(win,&wr);BOOL mainResize=panelWidths[0]==490&&panelHeights[0]==214&&wr.right-wr.left==px(490)&&wr.bottom-wr.top<=px(214);SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);
+ fwprintf(f,L"MAIN_COMPACT=%d\nTRANS_COMPACT=%d\nFILE_COMPACT=%d\nHIT_TEST=%d\nMAIN_RESIZE=%d\nTRANS_RESIZE=%d\nFILE_RESIZE=%d\n",compact,transCompact,fileCompact,hits,mainResize,transResize,fileResize);
  BOOL noBlankLocal=TRUE;for(int i=0;i<rowCount;i++)noBlankLocal&=rows[i].kind!=K_TRANSLATE;
  SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);BOOL emptyEsc=shown&&!*current;
  SetWindowTextW(edit,L"hello");SendMessageW(list,WM_KEYDOWN,VK_ESCAPE,0);BOOL listEsc=shown&&GetWindowTextLengthW(edit)==0&&rowCount==2;
@@ -735,7 +795,7 @@ static int panelSelftest(const wchar_t *report){
  fwprintf(f,L"FILE_PIN=%d\nFILE_FIRST=%d\nFILE_REPEAT=%d\nFILE_BACK=%d\nGOOGLE_CACHE=%d\nADAPTIVE_ORDER=%d\n",filePin,fileFirst,fileRepeat,fileBack,googleCache,learn);
  fwprintf(f,L"AUTO_LOCAL=%d\nNO_AUTO_GOOGLE=%d\nGOOGLE_FIRST=%d\nGOOGLE_REPEAT=%d\nUNPIN=%d\nREPIN=%d\nESC_BACK=%d\nLOCAL_FIRST=%d\nLOCAL_REPEAT=%d\nESC_BACK_LOCAL=%d\nESC_CLEAR_AFTER_FILE=%d\n",autoLocal,idle,first,second,unpin,repin,esc1,off,off2,esc2,esc3);
  SetEvent(stopEvent);WaitForSingleObject(workerThread,3000);WaitForSingleObject(liveThread,4000);DestroyWindow(win);fclose(f);
- return autoLocal&&idle&&first&&second&&unpin&&repin&&esc1&&off&&off2&&esc2&&esc3&&emptyEsc&&listEsc&&outsideHide&&noBlankLocal&&filePin&&fileFirst&&fileRepeat&&fileBack&&googleCache&&learn?0:1;
+ return autoLocal&&idle&&first&&second&&unpin&&repin&&esc1&&off&&off2&&esc2&&esc3&&emptyEsc&&listEsc&&outsideHide&&noBlankLocal&&filePin&&fileFirst&&fileRepeat&&fileBack&&googleCache&&learn&&compact&&transCompact&&fileCompact&&hits&&mainResize&&transResize&&fileResize?0:1;
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR raw,int show){
  (void)prev;(void)show;(void)raw;inst=h;moduleDir();
@@ -745,7 +805,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE prev,LPWSTR raw,int show){
  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
  INITCOMMONCONTROLSEX ic={sizeof(ic),ICC_STANDARD_CLASSES};InitCommonControlsEx(&ic);
  CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
- InitializeCriticalSection(&workCS);workEvent=CreateEventW(NULL,FALSE,FALSE,NULL);stopEvent=CreateEventW(NULL,TRUE,FALSE,NULL);liveEvent=CreateEventW(NULL,FALSE,FALSE,NULL);loadUsage();
+ InitializeCriticalSection(&workCS);workEvent=CreateEventW(NULL,FALSE,FALSE,NULL);stopEvent=CreateEventW(NULL,TRUE,FALSE,NULL);liveEvent=CreateEventW(NULL,FALSE,FALSE,NULL);loadUsage();loadPanelSizes();
  appIcon=LoadIconW(NULL,IDI_APPLICATION);
  WNDCLASSEXW wc={sizeof(wc)};wc.lpfnWndProc=wndproc;wc.hInstance=h;wc.hCursor=LoadCursorW(NULL,IDC_ARROW);wc.hIcon=appIcon;wc.lpszClassName=APPCLASS;
  if(!RegisterClassExW(&wc))return 2;
